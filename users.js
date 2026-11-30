@@ -33,7 +33,7 @@ module.exports = function (root, onWipe = () => {}) {
     } catch { return false; }
   };
   const DUMMY = hash("dummy-password");
-  const pub = (u) => ({ id: u.id, username: u.username, display: u.display, role: u.role, created: u.created });
+  const pub = (u) => ({ id: u.id, username: u.username, display: u.display, role: u.role, created: u.created, anonymous: !!u.anonymous });
 
   // ---- per-user key/value store (all user data lives under users/<id>/) ----
   const kvs = new Map(), dirty = new Set(); let tm = null;
@@ -55,14 +55,21 @@ module.exports = function (root, onWipe = () => {}) {
     if (RESERVED.has(username)) throw new Error("This username is reserved");
     if (db.users.some((u) => u.username === username)) throw new Error("Username already exists");
     if (!display || display.length > 40) throw new Error("Display name must be 1-40 characters");
-    if (typeof password !== "string" || password.length < 8 || password.length > 128) throw new Error("Password must be 8-128 characters");
+    if (typeof password !== "string" || !password.length || password.length > 128) throw new Error("Enter a password of up to 128 characters");
     return { username, display, role: role === "admin" ? "admin" : "user" };
   };
   const addUser = (db, o) => {
     const v = checkNew(db, o);
-    const u = { id: crypto.randomUUID(), ...v, created: Date.now(), pw: hash(o.password) };
+    const u = { id: crypto.randomUUID(), ...v, created: Date.now(), pw: hash(o.password), ...(o.anonymous ? { anonymous: true } : {}) };
     fs.mkdirSync(udir(u.id), { recursive: true }); atomic(path.join(udir(u.id), "kv.json"), "{}");
     db.users.push(u); saveDb(db); return u;
+  };
+  const registration = (db, data, role) => {
+    if (data?.anonymous !== true) return addUser(db, { username:data?.username, display:data?.display, password:data?.password, role });
+    let username;
+    do { username = "anon-" + crypto.randomBytes(5).toString("hex"); }
+    while (db.users.some(u => u.username === username));
+    return addUser(db, { username, display:"Anonymous " + username.slice(5, 10), password:data.password, role, anonymous:true });
   };
   const start = (wc, u) => { flushAll(); sessions.set(wc, { token: crypto.randomBytes(32).toString("hex"), uid: u.id }); return { ok: true, user: pub(u), kv: kvOf(u.id) }; };
 
@@ -76,15 +83,21 @@ module.exports = function (root, onWipe = () => {}) {
     if (t.role === "admin" && db.users.filter((u) => u.role === "admin").length <= 1) return "deluser: cannot remove the last administrator";
     return null;
   };
+  const ensureCanDelete = (db,u) => {
+    if (u.role === "admin" && db.users.length > 1 && db.users.filter(x => x.role === "admin").length <= 1) {
+      throw new Error("You are the last administrator: promote or create another administrator first");
+    }
+  };
   const wipe = (db, t) => { // move dir to trash -> commit db -> delete; roll back on failure
     const d = udir(t.id), tr = path.join(trashDir, t.id + "-" + Date.now()); let moved = false;
     try {
-      kvs.delete(t.id); dirty.delete(t.id);
+      flush(t.id);
       if (fs.existsSync(d)) { fs.renameSync(d, tr); moved = true; }
       db.users = db.users.filter((u) => u.id !== t.id); saveDb(db);
-      for (const [k, s] of sessions) if (s.uid === t.id) sessions.delete(k);
-      fs.rmSync(tr, { recursive: true, force: true });
     } catch (e) { if (moved && !fs.existsSync(d) && fs.existsSync(tr)) fs.renameSync(tr, d); throw e; }
+    kvs.delete(t.id); dirty.delete(t.id);
+    for (const [k, s] of sessions) if (s.uid === t.id) sessions.delete(k);
+    try { fs.rmSync(tr, { recursive: true, force: true }); } catch (error) { console.error("Account cleanup failed:", error.message); }
     try { onWipe(t.id); } catch {}
   };
 
@@ -107,7 +120,28 @@ module.exports = function (root, onWipe = () => {}) {
     },
     fileRemove(wc, name) { fs.rmSync(this.filePath(wc, name), { force: true }); return { ok: true }; },
     status(wc) { flushAll(); sessions.delete(wc); const db = loadDb(); return { ok: true, hasUsers: db.users.length > 0, users: db.users.map((u) => ({ username: u.username, display: u.display })) }; },
-    setup(wc, a) { const db = loadDb(); if (db.users.length) throw new Error("Setup already completed"); return start(wc, addUser(db, { ...a, role: "admin" })); },
+    setup(wc, a) { const db = loadDb(); if (db.users.length) throw new Error("Setup already completed"); return start(wc, registration(db, a, "admin")); },
+    register(wc, a) {
+      const db = loadDb();
+      if (!db.users.length) throw new Error("Complete first boot setup first");
+      if (cur(wc)) throw new Error("Sign out before registering another account");
+      return start(wc, registration(db, a, "user"));
+    },
+    async recoverDelete(wc, {username, confirm}, verify) {
+      if (cur(wc)) throw new Error("Sign out to use device recovery");
+      if (confirm !== username || !NAME.test(String(username))) throw new Error("Username confirmation does not match");
+      let db = loadDb();
+      const target = db.users.find(u => u.username === username);
+      if (!target) throw new Error("Account not found");
+      ensureCanDelete(db,target);
+      if (!await verify(target.username)) throw new Error("Windows did not verify your identity. The account was kept.");
+      db = loadDb();
+      const current = db.users.find(u => u.id === target.id);
+      if (cur(wc) || !current || current.username !== username) throw new Error("Account state changed. Start again.");
+      ensureCanDelete(db,current);
+      wipe(db,current);
+      return {ok:true};
+    },
     login(wc, { username, password }) {
       username = String(username || "").toLowerCase(); const f = fails.get(username) || { n: 0, until: 0 };
       if (Date.now() < f.until) throw new Error("Too many attempts. Try again in a moment.");
@@ -123,14 +157,14 @@ module.exports = function (root, onWipe = () => {}) {
     setDisplay(wc, d) { const u = me(wc); d = String(d || "").trim(); if (!d || d.length > 40) throw new Error("Display name must be 1-40 characters"); const db = loadDb(); db.users.find((x) => x.id === u.id).display = d; saveDb(db); return { ok: true, display: d }; },
     setPassword(wc, { oldPassword, newPassword }) {
       const u = me(wc); if (!verify(oldPassword, u.pw)) throw new Error("Current password is incorrect");
-      if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 128) throw new Error("Password must be 8-128 characters");
+      if (typeof newPassword !== "string" || !newPassword.length || newPassword.length > 128) throw new Error("Enter a password of up to 128 characters");
       const db = loadDb(); db.users.find((x) => x.id === u.id).pw = hash(newPassword); saveDb(db); return { ok: true };
     },
     deleteSelf(wc, { password, confirm }) {
       const u = me(wc); if (!verify(password, u.pw)) throw new Error("Password is incorrect");
       if (confirm !== u.username) throw new Error("Username confirmation does not match");
       const db = loadDb();
-      if (u.role === "admin" && db.users.length > 1 && db.users.filter((x) => x.role === "admin").length <= 1) throw new Error("You are the last administrator: promote or create another administrator first");
+      ensureCanDelete(db,u);
       wipe(db, u); return { ok: true };
     },
     list(wc) { adminOnly(wc); return { ok: true, users: loadDb().users.map(pub) }; },

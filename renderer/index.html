@@ -5,6 +5,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/lucide@0.383.0/dist/umd/lucide.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.2/chess.min.js"></script>
+<link rel="stylesheet" href="../node_modules/open-props/open-props.min.css">
+<link rel="stylesheet" href="../node_modules/@radix-ui/colors/brown-dark.css">
+<script src="shells.js"></script>
+<link rel="stylesheet" href="shells.css">
 <style>
 :root{--bg:#15161c;--sf:rgba(32,34,44,.82);--sf2:#262833;--tx:#e8e9f0;--mu:#8b8fa3;--bd:rgba(255,255,255,.09);--ac:#6c8cff}
 :root[data-l="1"]{--bg:#e9ebf2;--sf:rgba(255,255,255,.85);--sf2:#f1f2f7;--tx:#1b1d27;--mu:#666b80;--bd:rgba(0,0,0,.1)}
@@ -24,16 +28,24 @@ let UKV=null; // per-user data cache (Electron: loaded from main process after l
 const ld=(k,d)=>{try{if(UKV)return UKV[k]??d;return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const sv=(k,v)=>{try{if(UKV){UKV[k]=v;window.n1ce.kv.set(k,v);return}localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const WALLS=[["Nebula","linear-gradient(135deg,#1a1b3a,#3b2a6b 50%,#12304f)"],["Aurora","linear-gradient(160deg,#0b1d2a,#14504a 55%,#2a2a6a)"],["Dusk","linear-gradient(135deg,#2a1530,#5a2a55 50%,#1c2a55)"],["Graphite","linear-gradient(135deg,#17181d,#2c2e38)"]];
+const {shells,parseTheme,parseAppearance,appearanceVars,ink,validColor}=window.N1Shells;
 const ACC=["#6c8cff","#a07bff","#3ecfb2","#ff7ba8","#ffb454"];
-const DEF_FS={desktop:{n:"Desktop",t:"d",p:"home"},docs:{n:"Documents",t:"d",p:"home"},dl:{n:"Downloads",t:"d",p:"home"},pics:{n:"Pictures",t:"d",p:"home"},r1:{n:"readme.txt",t:"f",p:"docs",c:"Welcome to N1ceOS 1.0 by Cr1sN1ce.\nEverything here lives in your browser's localStorage."}};
+const DEF_FS={desktop:{n:"Desktop",t:"d",p:"home"},docs:{n:"Documents",t:"d",p:"home"},dl:{n:"Downloads",t:"d",p:"home"},pics:{n:"Pictures",t:"d",p:"home"},r1:{n:"readme.txt",t:"f",p:"docs",c:"Welcome to N1ceOS 1.1.3 by Cr1sN1ce.\nEverything here lives in your browser's localStorage."}};
 const APPS0={files:["Files","FolderOpen"],term:["Terminal","SquareTerminal"],browser:["N1ce Browser","Globe"],settings:["Settings","Settings"],edit:["Text Editor","FileText"],calc:["Calculator","Calculator"],mon:["System Monitor","Activity"],store:["App Store","ShoppingBag"],chess:["N1ce Chess","Crown"],hockey:["N1ce Air Hockey","Target"],notes:["Notes+","NotebookPen"],paint:["Paint","Palette"],weather:["Weather","CloudSun"],music:["Music","Music"],clock:["Clock","Clock"],viewer:["Image Viewer","Image"],trash:["Trash","Trash2"]};
+const BREEZE=new Set(["files","term","browser","settings","edit","calc","mon","store","trash"]);
+function AppIcon({id,size=24}){const {shell}=useC();return shell.id==="furry"&&BREEZE.has(id)?<img className="shell-app-icon" src={"assets/breeze/"+id+".svg"} alt="" width={size} height={size}/>:<I n={APPS[id][1]} s={size}/>;}
 const PKI={};const APPS=new Proxy(APPS0,{get:(t,k)=>t[k]||(typeof k==="string"?PKI[k]:undefined)});
 const STORE=[["Notes+","Productivity","NotebookPen","notes","Notes that save automatically."],["Paint","Graphics","Palette","paint","Draw, erase, save and open images."],["Chess","Games","Crown",null,"",1],["Weather","Utilities","CloudSun","weather","Live weather for any city."],["Music","Media","Music","music","Spotify player."],["Clock","Utilities","Clock","clock","Clock, stopwatch, timer and alarms."],["N1ce Chess","Games","Crown","chess","Full chess rules, computer opponent, clocks and analysis."],["N1ce Air Hockey","Games","Target","hockey","Arcade air hockey vs computer or a friend."],["N1ce Browser","Internet","Globe","browser","Tabbed browser with bookmarks, history, downloads and settings."]];
 let uid=Date.now();const nid=()=>"f"+(uid++).toString(36);
 
 function App({user,logout}){
  const [booted,setBooted]=useState(false);const [me,setMe]=useState(user);
- const [S,setS]=useState(()=>({acc:ACC[0],light:0,wall:0,dock:"bottom",hide:0,wifi:1,bt:1,dnd:0,vol:60,br:100,inst:[],...ld("n1_s",{})}));
+ const [S,setS]=useState(()=>({acc:ACC[0],light:0,wall:0,dock:"bottom",hide:0,wifi:1,bt:1,dnd:0,vol:60,br:100,inst:[],shell:ld("n1_s",null)?"classic":"modern",customShells:[],...ld("n1_s",{})}));
+ const shell=[...shells,...S.customShells].find(x=>x.id===S.shell)||shells[0];
+ const isCustom=shell.n1ceTheme===1;
+ const shellUI=S.shellUI?.[shell.id]||{};
+ const desktopUI={...shell.appearance,...shellUI.desktop};
+ const accent=desktopUI.accent||(shell.id==="classic"?S.acc:(S.shellAccents?.[shell.id]||shell.accent));
  const [fs,setFs]=useState(()=>ld("n1_fs",DEF_FS));
  const [wins,setWins]=useState([]);const [z,setZ]=useState(10);
  const [menu,setMenu]=useState(null);const [panel,setPanel]=useState(null);
@@ -41,7 +53,19 @@ function App({user,logout}){
  const [toast,setToast]=useState(null);const [now,setNow]=useState(new Date());
  const t0=useRef(Date.now());
  (S.pk||[]).forEach(p=>{PKI["pkg:"+p.id]=[p.name,p.icon]});
- useEffect(()=>{sv("n1_s",S);document.documentElement.dataset.l=S.light;document.documentElement.style.setProperty("--ac",S.acc)},[S]);
+ useEffect(()=>{
+  sv("n1_s",S);
+  const root=document.documentElement;
+  root.dataset.l=S.light;
+  root.dataset.shell=isCustom?"custom":shell.id;
+  if(desktopUI.shape)root.dataset.uiShape=desktopUI.shape;
+  const customPalette=isCustom?{"--bg":shell.background,"--sf":shell.surface,"--sf2":shell.background,
+   "--tx":ink(shell.background),"--mu":ink(shell.background),"--surface-ink":ink(shell.surface),"--bd":ink(shell.surface)+"60","--chrome":shell.background}:{};
+  const colors={"--ac":accent,"--accent-ink":ink(accent),...customPalette,...appearanceVars(desktopUI)};
+  for(const [key,value] of Object.entries(colors))root.style.setProperty(key,value);
+  return ()=>{delete root.dataset.l;delete root.dataset.shell;delete root.dataset.uiShape;
+   for(const key of Object.keys(colors))root.style.removeProperty(key);};
+ },[S]);
  useEffect(()=>sv("n1_fs",fs),[fs]);
  useEffect(()=>{const i=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(i)},[]);
  useEffect(()=>{const t=setTimeout(()=>setBooted(true),2400);return()=>clearTimeout(t)},[booted]);
@@ -71,20 +95,31 @@ function App({user,logout}){
  const top=wins.filter(w=>!w.min).sort((a,b)=>b.z-a.z)[0];
  const ctx=(e,items)=>{e.preventDefault();e.stopPropagation();setMenu({x:Math.min(e.clientX,innerWidth-190),y:Math.min(e.clientY,innerHeight-items.length*34-10),items})};
  const reset=()=>{if(confirm("Reset N1ceOS? All files and settings will be erased.")){if(UKV){window.n1ce.kv.clear().then(()=>location.reload());return}localStorage.removeItem("n1_s");localStorage.removeItem("n1_fs");location.reload()}};
- const ctxv={S,up,F,open,notify,wins,reset,t0,setBooted,user:me,setMe,logout};
+ const applyShell=id=>setS(s=>({...s,shell:id}));
+ const saveShell=theme=>setS(s=>({...s,customShells:[...s.customShells,theme],shell:theme.id}));
+ const removeShell=id=>setS(s=>{const shellAccents={...s.shellAccents},shellDocks={...s.shellDocks},shellUI={...s.shellUI};delete shellAccents[id];delete shellDocks[id];delete shellUI[id];return {...s,shellAccents,shellDocks,shellUI,customShells:s.customShells.filter(t=>t.id!==id),shell:s.shell===id?"modern":s.shell};});
+ const setAccent=color=>{if(!validColor(color))return;if(desktopUI.accent)customize("desktop",{...shellUI.desktop,accent:color});else setS(s=>shell.id==="classic"?{...s,acc:color}:{...s,shellAccents:{...s.shellAccents,[shell.id]:color}});};
+ const layout={...S,acc:accent,dock:shell.id==="classic"?S.dock:(S.shellDocks?.[shell.id]||shell.dock||"bottom")};
+ const setPreference=(key,value)=>{if(shell.id!=="classic"&&key==="dock")setS(s=>({...s,shellDocks:{...s.shellDocks,[shell.id]:value}}));else up(key,value);};
+ const customize=(target,options)=>setS(s=>({...s,shellUI:{...s.shellUI,[shell.id]:{...s.shellUI?.[shell.id],[target]:options}}}));
+ const ctxv={S:layout,up:setPreference,shellUI,customize,F,open,notify,wins,reset,t0,setBooted,user:me,setMe,logout,shell,applyShell,saveShell,removeShell,setAccent};
  if(!booted)return <Boot/>;
- const dk=S.dock,vert=dk!=="bottom";
+ const dk=layout.dock,vert=dk!=="bottom";
+ const taskbar=!!shell.taskbar;
  const desk=Object.entries(fs).filter(([,f])=>f.p==="desktop"&&!f.del);
- return <C.Provider value={ctxv}><div className="h-full w-full relative overflow-hidden" style={{background:S.wall===-1&&S.cw?`url(${S.cw}) center/cover no-repeat`:WALLS[Math.max(0,S.wall)][1],filter:`brightness(${.4+S.br/166})`}} onMouseDown={()=>{setMenu(null);setPanel(null)}} onContextMenu={e=>ctx(e,[["New Folder","FolderPlus",()=>F.mk("New Folder","d","desktop")],["New Text File","FilePlus",()=>F.mk("untitled.txt","f","desktop")],["Change Wallpaper","Image",()=>{up("wall",(S.wall+1)%WALLS.length)}],["Settings","Settings",()=>open("settings")]])}>
-  <div className="absolute inset-0 pt-10 p-4 flex flex-col flex-wrap content-start gap-2" style={{paddingLeft:dk==="left"?90:16,paddingRight:dk==="right"?90:16}}>
+ return <C.Provider value={ctxv}><div className="h-full w-full relative overflow-hidden" style={{background:S.wall===-1&&S.cw?`url(${S.cw}) center/cover no-repeat`:S.wall>0?WALLS[S.wall][1]:shell.wallpaper,filter:`brightness(${.4+S.br/166})`}} onMouseDown={()=>{setMenu(null);setPanel(null)}} onContextMenu={e=>ctx(e,[["New Folder","FolderPlus",()=>F.mk("New Folder","d","desktop")],["New Text File","FilePlus",()=>F.mk("untitled.txt","f","desktop")],["Change Wallpaper","Image",()=>{up("wall",(S.wall+1)%WALLS.length)}],["Settings","Settings",()=>open("settings")]])}>
+  <div className="shell-desktop-icons absolute inset-0 pt-10 p-4 flex flex-col flex-wrap content-start gap-2" style={{paddingLeft:dk==="left"?90:16,paddingRight:dk==="right"?90:16}}>
+   {shell.id!=="classic"&&["files","browser","settings"].map(id=><button key={id} type="button" className="shell-shortcut" onClick={()=>open(id)}>
+    <span className="shell-shortcut-icon"><AppIcon id={id} size={33}/></span><span>{APPS[id][0]}</span>
+   </button>)}
    {desk.map(([id,f])=><div key={id} className="w-20 p-2 rounded-lg it text-center cursor-default" onDoubleClick={()=>open(f.t==="d"?"files":(f.c||"").startsWith("data:image/")?"viewer":"edit",id)} onContextMenu={e=>ctx(e,[["Open","ExternalLink",()=>open(f.t==="d"?"files":(f.c||"").startsWith("data:image/")?"viewer":"edit",id)],["Rename","Pencil",()=>{const n=prompt("Name",f.n);n&&F.ren(id,n)}],["Move to Trash","Trash2",()=>F.del(id)]])}>
     <I n={f.t==="d"?"Folder":"FileText"} s={38} c="mx-auto" /><div className="text-xs mt-1 truncate text-white drop-shadow">{f.n}</div></div>)}
   </div>
   {wins.map(w=><Win key={w.id} w={w} focused={top===w} {...{foc,upd,close,vert}}/>)}
-  <TopPanel {...{now,top,panel,setPanel,ctx,notes}}/>
-  <Dock {...{ctx,top,wins,foc,upd,close}}/>
-  {panel==="notif"&&<div className="gl absolute right-3 top-10 w-72 rounded-xl p-3 z-[9999]" onMouseDown={e=>e.stopPropagation()}><div className="flex justify-between mb-2 font-medium">Notifications<button className="text-xs" style={{color:"var(--ac)"}} onClick={()=>setNotes([])}>Clear</button></div>{notes.length?notes.map((n,i)=><div key={i} className="p-2 mb-1 rounded-lg" style={{background:"var(--sf2)"}}><div className="text-sm">{n.t}</div><div className="text-xs" style={{color:"var(--mu)"}}>{n.b}</div></div>):<div className="text-sm py-6 text-center" style={{color:"var(--mu)"}}>No notifications</div>}</div>}
-  {panel==="qs"&&<div className="gl absolute right-3 top-10 w-72 rounded-xl p-3 z-[9999]" onMouseDown={e=>e.stopPropagation()}>
+  <TopPanel {...{now,top,panel,setPanel,ctx,notes,foc,upd}}/>
+  {!taskbar&&<Dock {...{ctx,top,wins,foc,upd,close}}/>}
+  {panel==="notif"&&<div className="shell-flyout gl absolute right-3 top-10 w-72 rounded-xl p-3 z-[9999]" onMouseDown={e=>e.stopPropagation()}><div className="flex justify-between mb-2 font-medium">Notifications<button className="text-xs" style={{color:"var(--ac)"}} onClick={()=>setNotes([])}>Clear</button></div>{notes.length?notes.map((n,i)=><div key={i} className="p-2 mb-1 rounded-lg" style={{background:"var(--sf2)"}}><div className="text-sm">{n.t}</div><div className="text-xs" style={{color:"var(--mu)"}}>{n.b}</div></div>):<div className="text-sm py-6 text-center" style={{color:"var(--mu)"}}>No notifications</div>}</div>}
+  {panel==="qs"&&<div className="shell-flyout gl absolute right-3 top-10 w-72 rounded-xl p-3 z-[9999]" onMouseDown={e=>e.stopPropagation()}>
    <div className="grid grid-cols-2 gap-2 mb-3">{[["wifi","Wi-Fi","Wifi"],["bt","Bluetooth","Bluetooth"],["light","Light mode","Sun"],["dnd","Do Not Disturb","BellOff"]].map(([k,l,ic])=><button key={k} onClick={()=>up(k,S[k]?0:1)} className="flex items-center gap-2 p-2 rounded-lg text-sm" style={{background:S[k]?"var(--ac)":"var(--sf2)",color:S[k]?"#fff":"var(--tx)"}}><I n={ic}/>{l}</button>)}</div>
    {[["vol","Volume","Volume2"],["br","Brightness","SunMedium"]].map(([k,l,ic])=><div key={k} className="flex items-center gap-2 mb-2"><I n={ic}/><input type="range" min="10" max="100" value={S[k]} onChange={e=>up(k,+e.target.value)} className="flex-1" style={{accentColor:S.acc,padding:0}}/><span className="text-xs w-7">{S[k]}</span></div>)}
    <div className="flex gap-2 mt-2"><button className="btn flex-1" onClick={()=>open("settings")}>Settings</button><button className="btn flex-1" onClick={()=>{setWins([]);setBooted(false)}}>Restart</button></div></div>}
@@ -99,18 +134,70 @@ function Boot(){return <div className="h-full flex flex-col items-center justify
  <div className="mt-5 text-xl font-semibold tracking-wide">N1ceOS</div><div className="mt-1 text-sm opacity-60">Starting N1ceOS...</div>
  <div className="mt-6 w-48 h-1 rounded bg-white/10 overflow-hidden"><div className="h-full rounded" style={{background:"#6c8cff",animation:"bar 2.2s ease-out forwards"}}/></div><style>{"@keyframes bar{from{width:0}to{width:100%}}"}</style></div>}
 
-function TopPanel({now,top,panel,setPanel,ctx,notes}){const {S,open,wins,reset,setBooted,user,logout}=useC();
+function TopPanel({now,top,panel,setPanel,notes,foc,upd}){const {S,open,wins,reset,setBooted,user,logout,shell}=useC();
  const [m,setM]=useState(0);
+ const launcher=useRef(null);
+ const taskbar=!!shell.taskbar;
+ const appLinks=["files","term","browser","settings","edit","calc","store","mon","trash",...S.inst.map(i=>STORE[i]?.[3]).filter(id=>id&&id!=="browser"),...(S.pk||[]).map(p=>"pkg:"+p.id)];
+ useEffect(()=>{if(!m)return; const close=()=>setM(0); addEventListener("mousedown",close); return()=>removeEventListener("mousedown",close);},[m]);
  const nm=top?APPS[top.app][0]:"Desktop";
- return <div className="gl absolute top-0 inset-x-0 h-8 flex items-center justify-between px-3 text-xs z-[9990]" onMouseDown={e=>e.stopPropagation()}>
-  <div className="flex items-center gap-3 relative"><button className="font-bold" style={{color:"var(--ac)"}} onClick={()=>setM(!m)}>N1</button><span className="font-semibold">{nm}</span>
+ return <div className="shell-panel gl absolute top-0 inset-x-0 h-8 flex items-center justify-between px-3 text-xs z-[9990]" onMouseDown={e=>e.stopPropagation()}>
+  <div className="shell-launch-anchor flex items-center gap-3 relative" onKeyDown={e=>{if(m&&e.key==="Escape"){setM(0);launcher.current?.focus();}}}><button ref={launcher} className="shell-launch font-bold" aria-expanded={!!m} aria-controls={m?"shell-launch-menu":undefined} aria-label={shell.id==="furry"?"FurrOS applications":undefined} style={{color:"var(--ac)"}} onClick={()=>setM(!m)}>{shell.id==="furry"?<img src="assets/furros-arch-logo.png" alt="" width="24" height="24"/>:taskbar?"Start":({classic:"N1",chocolate:"Chocolate"}[shell.id]||"N1ceOS")}</button><span className="shell-current-app font-semibold">{nm}</span>
    {["File","View","Help"].map(x=><button key={x} className="it px-1.5 rounded" onClick={()=>x==="File"?open("files"):x==="View"?open("mon"):open("settings")}>{x}</button>)}
-   {m?<div className="gl absolute top-7 left-0 w-44 rounded-xl p-1 text-sm" onMouseLeave={()=>setM(0)}>{[["About N1ceOS","Info",()=>open("settings","about")],["Settings","Settings",()=>open("settings")],...(user?[["Log out ("+user.username+")","LogOut",logout]]:[]),["Restart","RotateCw",()=>setBooted(false)],["Reset N1ceOS","Eraser",reset]].map(([l,ic,fn])=><button key={l} className="it w-full flex gap-2 px-3 py-1.5 rounded-lg" onClick={()=>{setM(0);fn()}}><I n={ic} s={15}/>{l}</button>)}</div>:null}</div>
-  <div>{now.toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})}  {now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</div>
+   {m&&(shell.id==="furry"||shell.id==="retro")?<DesktopLauncher apps={appLinks} onClose={()=>setM(0)}/>:m?<div id="shell-launch-menu" className="shell-launch-menu gl absolute top-7 left-0 w-44 rounded-xl p-1 text-sm">
+   {shell.id!=="classic"&&<div className="shell-launch-grid">{appLinks.map(id=><button key={id} className="it" onClick={()=>{setM(0);open(id);}}><I n={APPS[id][1]} s={19}/>{APPS[id][0]}</button>)}</div>}{[["About N1ceOS","Info",()=>open("settings","about")],["Settings","Settings",()=>open("settings")],...(user?[["Log out ("+user.username+")","LogOut",logout]]:[]),["Restart","RotateCw",()=>setBooted(false)],["Reset N1ceOS","Eraser",reset]].map(([l,ic,fn])=><button key={l} className="it w-full flex gap-2 px-3 py-1.5 rounded-lg" onClick={()=>{setM(0);fn()}}><I n={ic} s={15}/>{l}</button>)}</div>:null}</div>
+  {shell.id==="furry"&&<div className="furros-pinned" aria-label="Pinned applications">{["settings","term","files","browser"].map(id=><button key={id} type="button" title={APPS[id][0]} aria-label={APPS[id][0]} onClick={()=>open(id)}><AppIcon id={id} size={23}/></button>)}</div>}
+  {taskbar&&<div className="retro-tasks" aria-label="Open windows">{wins.map(w=><button key={w.id} type="button" aria-pressed={top===w} onClick={()=>top===w?upd(w.id,{min:1}):foc(w.id)}><AppIcon id={w.app} size={shell.id==="furry"?20:15}/><span>{APPS[w.app][0]}</span></button>)}</div>}
+  <div className="shell-clock">{now.toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})}  {now.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</div>
   <div className="flex items-center gap-3"><I n={S.wifi?"Wifi":"WifiOff"} s={15}/><span className="flex items-center gap-1"><I n="BatteryMedium" s={16}/>82%</span><I n={S.vol?"Volume2":"VolumeX"} s={15}/>
-   <button onClick={()=>setPanel(panel==="notif"?null:"notif")} className="relative"><I n={S.dnd?"BellOff":"Bell"} s={15}/>{notes.length>0&&<span className="absolute -top-1 -right-1 w-2 h-2 rounded-full" style={{background:"var(--ac)"}}/>}</button>
-   <button onClick={()=>setPanel(panel==="qs"?null:"qs")}><I n="SlidersHorizontal" s={15}/></button></div></div>}
+   <button aria-label="Notifications" onClick={()=>setPanel(panel==="notif"?null:"notif")} className="relative"><I n={S.dnd?"BellOff":"Bell"} s={15}/>{notes.length>0&&<span className="absolute -top-1 -right-1 w-2 h-2 rounded-full" style={{background:"var(--ac)"}}/>}</button>
+   <button aria-label="Quick settings" onClick={()=>setPanel(panel==="qs"?null:"qs")}><I n="SlidersHorizontal" s={15}/></button></div></div>}
 
+const LAUNCH_GROUPS={
+ Favorites:["files","browser","term","settings","edit","calc","mon","store"],
+ Internet:["browser","weather"],
+ Utilities:["calc","edit","paint","notes","clock","viewer"],
+ System:["settings","term","files","mon","store","trash"],
+ Entertainment:["music","chess","hockey"],
+};
+function DesktopLauncher({apps,onClose}){
+ const {shell,user,open,logout,setBooted}=useC();
+ const [group,setGroup]=useState("Favorites");
+ const [query,setQuery]=useState("");
+ const furry=shell.id==="furry";
+ const choices=[...new Set(apps)];
+ const filtered=(query.trim()?choices:group==="All Applications"?choices:choices.filter(id=>LAUNCH_GROUPS[group]?.includes(id)))
+  .filter(id=>APPS[id][0].toLowerCase().includes(query.trim().toLowerCase()));
+ const go=(id,arg)=>{onClose();open(id,arg);};
+ const run=fn=>{onClose();fn();};
+ const account=user?.display||"Local desktop";
+ const appButtons=filtered.map(id=><button key={id} type="button" className="launcher-app it" onClick={()=>go(id)}>
+  <AppIcon id={id} size={furry?38:26}/><span>{APPS[id][0]}</span>
+ </button>);
+ return <section id="shell-launch-menu" className={"desktop-launcher "+(furry?"plasma-launcher":"heritage-launcher")} aria-label="Applications">
+  <header className="desktop-launcher-header">
+   {furry?<img src="assets/furros-arch-logo.png" alt="" width="35" height="35"/>:<span className="heritage-avatar"><I n="User" s={22}/></span>}
+   <strong>{account}</strong>
+   {furry&&<input autoFocus type="search" placeholder="Search applications" aria-label="Search applications" value={query} onChange={e=>setQuery(e.target.value)}
+    onKeyDown={e=>{if(e.key==="Enter"&&filtered[0])go(filtered[0]);}}/>}
+  </header>
+  <div className="desktop-launcher-body">
+   {furry?<><nav className="launcher-groups" aria-label="Application categories">
+    {[...Object.keys(LAUNCH_GROUPS),"All Applications"].map((g,i)=><button key={g} type="button" className="it" aria-pressed={group===g}
+     onClick={()=>{setGroup(g);setQuery("");}}><I n={["Star","Globe","Wrench","Settings","Gamepad2","LayoutGrid"][i]} s={15}/>{g}</button>)}
+   </nav><div className="plasma-apps">{appButtons.length?appButtons:<p role="status">No matching applications.</p>}</div></>:
+   <><div className="heritage-programs">{appButtons}<button type="button" className="it heritage-all" aria-pressed={group==="All Applications"}
+    onClick={()=>setGroup(group==="All Applications"?"Favorites":"All Applications")}>{group==="All Applications"?"Pinned programs":"All programs"}<I n="ChevronRight" s={15}/></button></div>
+    <nav className="heritage-places" aria-label="Places">
+     {[["Documents","files","docs","Folder"],["Pictures","files","pics","Image"],["System Settings","settings","appearance","Settings"],["About N1ceOS","settings","about","Info"]].map(([label,id,arg,icon])=><button key={label} className="it" onClick={()=>go(id,arg)}><I n={icon} s={19}/>{label}</button>)}
+    </nav></>}
+  </div>
+  <footer className="desktop-launcher-footer">
+   {user&&<button className="it" onClick={()=>run(logout)}><I n="LogOut" s={15}/>Log out</button>}
+   <button className="it" onClick={()=>run(()=>setBooted(false))}><I n="RotateCw" s={15}/>Restart desktop</button>
+  </footer>
+ </section>;
+}
 function Dock({ctx,top,wins,foc,upd,close}){const {S,up,open}=useC();const [mx,setMx]=useState(null);
  const v=S.dock!=="bottom";const ids=[...Object.keys(APPS).filter(k=>!["trash","chess","hockey","notes","paint","weather","music","clock","viewer"].includes(k)),...S.inst.filter(i=>STORE[i][3]!=="browser"&&!STORE[i][5]).map(i=>"x"+i),...(S.pk||[]).map(p=>"pkg:"+p.id),"trash"];
  const [hov,setHov]=useState(!S.hide);
@@ -119,7 +206,7 @@ function Dock({ctx,top,wins,foc,upd,close}){const {S,up,open}=useC();const [mx,s
  const hidden=S.hide&&!hov;
  return <><div className="absolute z-[9991]" style={{[S.dock]:0,...(v?{top:0,bottom:0,width:8}:{left:0,right:0,height:8})}} onMouseEnter={()=>setHov(1)}/>
  <div onMouseEnter={()=>setHov(1)} onMouseLeave={()=>{setMx(null);S.hide&&setHov(0)}} onMouseMove={e=>setMx(v?e.clientY:e.clientX)} onMouseDown={e=>e.stopPropagation()}
-  className={`gl absolute z-[9992] flex gap-1.5 p-1.5 rounded-2xl items-end ${pos}`} style={{transition:"transform .25s",transform:hidden?(S.dock==="bottom"?"translate(-50%,120px)":S.dock==="left"?"translate(-120px,-50%)":"translate(120px,-50%)"):undefined}}>
+  className={`shell-dock gl absolute z-[9992] flex gap-1.5 p-1.5 rounded-2xl items-end ${pos}`} style={{transition:"transform .25s",transform:hidden?(S.dock==="bottom"?"translate(-50%,120px)":S.dock==="left"?"translate(-120px,-50%)":"translate(120px,-50%)"):undefined}}>
   {ids.map(k=>{const [n,ic]=info(k);const ak=k[0]==="x"?(STORE[+k.slice(1)][3]||"browser"):k;const run=wins.some(w=>w.app===ak);
    return <button key={k} title={n} data-dk={1} className="dk relative rounded-xl flex items-center justify-center text-white shrink-0"
     ref={el=>{if(!el)return;const r=el.getBoundingClientRect();const c=v?r.top+r.height/2:r.left+r.width/2;const d=mx==null?999:Math.abs(mx-c);const sc=1+Math.max(0,1-d/110)*.55;el.style.width=el.style.height=48*sc+"px"}}
@@ -130,21 +217,25 @@ function Dock({ctx,top,wins,foc,upd,close}){const {S,up,open}=useC();const [mx,s
  </div></>}
 
 function Win({w,focused,foc,upd,close}){
+ const {shell,shellUI}=useC();
+ const appStyle=appearanceVars({...shellUI.apps,...shellUI[w.app]});
+ const bottomInset=shell.taskbar?42:0;
+ const topInset=bottomInset?0:shell.id==="classic"?32:40;
  const drag=e=>{if(w.max||e.target.closest("button"))return;foc(w.id);document.body.classList.add("n1drag");const sx=e.clientX-w.x,sy=e.clientY-w.y;
-  const mv=ev=>upd(w.id,{x:ev.clientX-sx,y:Math.max(32,ev.clientY-sy)});
-  const up=ev=>{document.body.classList.remove("n1drag");removeEventListener("mousemove",mv);removeEventListener("mouseup",up);if(ev.clientX<8)upd(w.id,{x:0,y:32,w:innerWidth/2,h:innerHeight-32});else if(ev.clientX>innerWidth-8)upd(w.id,{x:innerWidth/2,y:32,w:innerWidth/2,h:innerHeight-32});else if(ev.clientY<34)upd(w.id,{max:1})};
+  const mv=ev=>upd(w.id,{x:ev.clientX-sx,y:Math.max(topInset,ev.clientY-sy)});
+  const up=ev=>{document.body.classList.remove("n1drag");removeEventListener("mousemove",mv);removeEventListener("mouseup",up);if(ev.clientX<8)upd(w.id,{x:0,y:topInset,w:innerWidth/2,h:innerHeight-topInset-bottomInset});else if(ev.clientX>innerWidth-8)upd(w.id,{x:innerWidth/2,y:topInset,w:innerWidth/2,h:innerHeight-topInset-bottomInset});else if(ev.clientY<topInset+2)upd(w.id,{max:1})};
   addEventListener("mousemove",mv);addEventListener("mouseup",up)};
  const res=e=>{e.stopPropagation();e.preventDefault();foc(w.id);document.body.classList.add("n1drag");const sx=e.clientX,sy=e.clientY,sw=w.w,sh=w.h;
   const mv=ev=>upd(w.id,{w:Math.max(300,sw+ev.clientX-sx),h:Math.max(240,sh+ev.clientY-sy)});
   const up=()=>{document.body.classList.remove("n1drag");removeEventListener("mousemove",mv);removeEventListener("mouseup",up)};addEventListener("mousemove",mv);addEventListener("mouseup",up)};
- const st=w.max?{left:0,top:32,width:"100%",height:"calc(100% - 32px)"}:{left:w.x,top:w.y,width:w.w,height:w.h};
+ const st=w.max?{left:0,top:topInset,width:"100%",height:`calc(100% - ${topInset+bottomInset}px)`}:{left:w.x,top:w.y,width:w.w,height:w.h};
  const Cmp={files:Files,term:Term,browser:Browser,settings:SettingsApp,edit:Editor,calc:Calc,mon:Mon,store:Store,chess:ChessApp,hockey:Hockey,notes:Notes,paint:Paint,weather:Weather,music:Music,clock:ClockApp,viewer:Viewer}[w.app]||PkgApp;
- return <div className="gl win absolute rounded-xl flex flex-col overflow-hidden" onMouseDown={()=>foc(w.id)}
-  style={{...st,zIndex:w.z,display:w.min?"none":"flex",boxShadow:focused?"0 20px 60px rgba(0,0,0,.5)":"0 8px 24px rgba(0,0,0,.3)",opacity:focused?1:.94}}>
-  <div className="h-9 flex items-center px-3 gap-2 shrink-0 border-b" style={{borderColor:"var(--bd)"}} onMouseDown={drag} onDoubleClick={()=>upd(w.id,{max:!w.max})}>
+ return <div data-app={w.app} className="shell-window gl win absolute rounded-xl flex flex-col overflow-hidden" onMouseDown={()=>foc(w.id)}
+  style={{...st,...appStyle,zIndex:w.z,display:w.min?"none":"flex",boxShadow:focused?"0 20px 60px rgba(0,0,0,.5)":"0 8px 24px rgba(0,0,0,.3)",opacity:focused?1:.94}}>
+  <div className="shell-titlebar h-9 flex items-center px-3 gap-2 shrink-0 border-b" style={{borderColor:"var(--bd)"}} onMouseDown={drag} onDoubleClick={()=>upd(w.id,{max:!w.max})}>
    <div className="flex gap-1.5"><button onClick={()=>close(w.id)} className="w-3.5 h-3.5 rounded-full bg-red-400" title="Close"/><button onClick={()=>upd(w.id,{min:1})} className="w-3.5 h-3.5 rounded-full bg-yellow-400" title="Minimize"/><button onClick={()=>upd(w.id,{max:!w.max})} className="w-3.5 h-3.5 rounded-full bg-green-400" title="Maximize"/></div>
    <div className="flex-1 text-center text-xs font-medium" style={{color:"var(--mu)"}}>{APPS[w.app][0]}</div><div className="w-12"/></div>
-  <div className="flex-1 min-h-0 overflow-auto" style={{background:"var(--bg)"}}><Cmp w={w} upd={upd}/></div>
+  <div className="shell-app-body flex-1 min-h-0 overflow-auto" style={{background:"var(--bg)",color:"var(--tx)"}}><Cmp w={w} upd={upd}/></div>
   {!w.max&&<div onMouseDown={res} className="absolute right-0 bottom-0 w-4 h-4 cursor-se-resize"/>}</div>}
 
 const kids=(fs,p,tr)=>Object.entries(fs).filter(([,f])=>f.p===p&&!!f.del===!!tr).sort((a,b)=>(a[1].t<b[1].t?-1:1)||a[1].n.localeCompare(b[1].n));
@@ -183,7 +274,7 @@ function Editor({w,upd}){const {F,notify}=useC();const {fs}=F;const [id,setId]=u
   <input className="flex-1" value={name} onChange={e=>{setName(e.target.value);setDirty(1)}}/><span className="text-xs" style={{color:"var(--mu)"}}>{txt.length} chars · {txt.split(/\s+/).filter(Boolean).length} words</span></div>
   <textarea className="flex-1 rounded-none border-0 font-mono text-sm resize-none p-3" value={txt} onChange={e=>{setTxt(e.target.value);setDirty(1)}} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==="s"){e.preventDefault();save()}}} placeholder="Start typing..."/></div>}
 
-function Term(){const {F,S,t0,user}=useC();const un=user?user.username:"cris";const {fs}=F;const [cwd,setCwd]=useState("home");const [log,setLog]=useState([["Welcome to N1ceOS 1.0 terminal. Type 'help'."]]);const [inp,setInp]=useState("");const [hist,setHist]=useState(()=>ld("n1_thist",[]));const conf=useRef(null);const ref=useRef();const [hi,setHi]=useState(-1);
+function Term(){const {F,S,t0,user}=useC();const un=user?user.username:"cris";const {fs}=F;const [cwd,setCwd]=useState("home");const [log,setLog]=useState([["Welcome to N1ceOS 1.1.3 terminal. Type 'help'."]]);const [inp,setInp]=useState("");const [hist,setHist]=useState(()=>ld("n1_thist",[]));const conf=useRef(null);const ref=useRef();const [hi,setHi]=useState(-1);
  useEffect(()=>{ref.current?.scrollTo(0,1e6)},[log]);
  useEffect(()=>{sv("n1_thist",hist.slice(-200))},[hist]);
  const pr=()=>un+"@n1iceos:"+(cwd==="home"?"~":"~/"+pathOf(fs,cwd).join("/"))+"$";
@@ -204,12 +295,12 @@ function Term(){const {F,S,t0,user}=useC();const un=user?user.username:"cris";co
   case"cat":{const m=find(arg);out=!arg?["cat: missing operand"]:!m?["cat: "+arg+": No such file"]:m[1].t==="d"?["cat: Is a directory"]:(m[1].c||"").split("\n")}break;
   case"echo":{const mm=l.match(/^echo\s+(.*?)\s*>\s*(\S+)$/);if(mm){const t=mm[1].replace(/^["']|["']$/g,"");const m=find(mm[2]);m?F.set(m[0],t):F.mk(mm[2],"f",cwd,t)}else out=[arg.replace(/^["']|["']$/g,"")]}break;
   case"whoami":out=[un];break;case"hostname":out=["n1iceos"];break;case"date":out=[new Date().toString()];break;
-  case"uname":out=[a[0]==="-a"?"N1ceOS 1.0 n1iceos 6.9.0-n1ce #1 SMP x86_64 GNU/Linux":"N1ceOS"];break;
-  case"neofetch":out=[un+"@n1iceos","-------------","OS: N1ceOS 1.0","Host: Browser Virtual Machine","Kernel: 6.9.0-n1ce","Uptime: "+Math.floor((Date.now()-t0.current)/60000)+" mins","Shell: nsh 1.0","DE: N1ce Plasma","Theme: "+(S.light?"Light":"Dark")+" ["+S.acc+"]","Memory: 2.4GiB / 8GiB"];break;
+  case"uname":out=[a[0]==="-a"?"N1ceOS 1.1.3 n1iceos 6.9.0-n1ce #1 SMP x86_64 GNU/Linux":"N1ceOS"];break;
+  case"neofetch":out=[un+"@n1iceos","-------------","OS: N1ceOS 1.1.3","Host: Browser Virtual Machine","Kernel: 6.9.0-n1ce","Uptime: "+Math.floor((Date.now()-t0.current)/60000)+" mins","Shell: nsh 1.0","DE: N1ce Plasma","Theme: "+(S.light?"Light":"Dark")+" ["+S.acc+"]","Memory: 2.4GiB / 8GiB"];break;
   case"history":out=hist.map((h,i)=>" "+(i+1)+"  "+h);break;
   default:out=[c+": command not found"]}
   setCwd(nc);setLog(g=>[...g,[pr()+" "+l,...out]])};
- return <div ref={ref} className="h-full p-3 font-mono text-sm overflow-auto" style={{background:"#0e0f14",color:"#d6d9e8",userSelect:"text"}} onClick={e=>e.currentTarget.querySelector("input").focus()}>
+ return <div ref={ref} className="h-full p-3 font-mono text-sm overflow-auto" style={{background:"var(--terminal-bg,#0e0f14)",color:"var(--terminal-ink,#d6d9e8)",userSelect:"text"}} onClick={e=>e.currentTarget.querySelector("input").focus()}>
   {log.map((b,i)=>b.map((l,j)=><div key={i+"-"+j} className="whitespace-pre-wrap">{l}</div>))}
   <div className="flex"><span style={{color:S.acc}}>{pr()}&nbsp;</span><input autoFocus className="flex-1 border-0 p-0 rounded-none font-mono" style={{background:"transparent",color:"inherit"}} value={inp}
    onChange={e=>setInp(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){if(inp.trim())setHist(h=>[...h,inp]);run(inp);setInp("");setHi(-1)}else if(e.key==="ArrowUp"&&hist.length){const n=hi<0?hist.length-1:Math.max(0,hi-1);setHi(n);setInp(hist[n])}else if(e.key==="ArrowDown"&&hi>=0){const n=hi+1;setHi(n>=hist.length?-1:n);setInp(hist[n]||"")}}}/></div></div>}
@@ -247,19 +338,102 @@ function Store(){const {S,up,notify,open}=useC();const [cat,setCat]=useState("Al
    {tab==="pkg"&&<PkgManager/>}{tab!=="pkg"&&list.length===0&&<div className="text-center py-12" style={{color:"var(--mu)"}}>Nothing here</div>}
    <div className="grid grid-cols-2 gap-3">{tab!=="pkg"&&list.map(([n,c,ic,i,ap,ds])=><div key={i} className="p-3 rounded-xl flex items-center gap-3" style={{background:"var(--sf2)"}}><div className="w-11 h-11 rounded-xl flex items-center justify-center text-white" style={{background:"linear-gradient(135deg,var(--ac),#7a5cff)"}}><I n={ic} s={22}/></div><div className="flex-1"><div className="font-medium">{n}</div><div className="text-xs" style={{color:"var(--mu)"}}>{c}{S.inst.includes(i)&&<span style={{color:"var(--ac)"}}> · Installed</span>}</div>{ds&&<div className="text-xs mt-0.5">{ds}</div>}</div><div className="flex flex-col gap-1">{S.inst.includes(i)&&<button className="btn" onClick={()=>open(ap||"browser")}>Launch</button>}<button className="btn" onClick={()=>tog(i)}>{S.inst.includes(i)?"Uninstall":"Install"}</button></div></div>)}</div></div></div>}
 
-function SettingsApp({w}){const {S,up,reset,notify}=useC();const [sec,setSec]=useState(w.arg||"appearance");
- const secs=[["profile","Profile","User"],["appearance","Appearance","Palette"],["wallpaper","Wallpaper","Image"],["dock","Dock","PanelBottom"],["display","Display","Monitor"],["sound","Sound","Volume2"],["system","System","Cpu"],["about","About","Info"]];
- return <div className="flex h-full text-sm"><div className="w-44 p-2 border-r" style={{borderColor:"var(--bd)",background:"var(--sf2)"}}>{secs.map(([id,l,ic])=><button key={id} onClick={()=>setSec(id)} className="it w-full flex items-center gap-2 px-2 py-1.5 rounded-lg" style={sec===id?{background:"var(--ac)",color:"#fff"}:{}}><I n={ic} s={15}/>{l}</button>)}</div>
-  <div className="flex-1 p-5 overflow-auto">
-  {sec==="profile"&&<ProfileSec/>}{sec==="appearance"&&<><SRow l="Theme"><SSeg k="light" opts={[[0,"Dark"],[1,"Light"]]}/></SRow><SRow l="Accent color"><div className="flex gap-2"><label title="Custom color" className="w-7 h-7 rounded-full cursor-pointer overflow-hidden" style={{background:"conic-gradient(red,yellow,lime,aqua,blue,magenta,red)"}}><input type="color" value={S.acc} onChange={e=>up("acc",e.target.value)} className="opacity-0 w-full h-full cursor-pointer"/></label>{ACC.map(a=><button key={a} onClick={()=>up("acc",a)} className="w-7 h-7 rounded-full" style={{background:a,outline:S.acc===a?"2px solid var(--tx)":"none",outlineOffset:2}}/>)}</div></SRow></>}
-  {sec==="wallpaper"&&<div className="grid grid-cols-2 gap-3">{WALLS.map(([n,g],i)=><button key={n} onClick={()=>up("wall",i)} className="h-24 rounded-xl text-white text-xs flex items-end p-2" style={{background:g,outline:S.wall===i?"2px solid var(--ac)":"none"}}>{n}</button>)}
+function ShellGallery(){
+ const {S,shell,applyShell,saveShell,removeShell}=useC();
+ const [raw,setRaw]=useState("");
+ const [error,setError]=useState("");
+ const [message,setMessage]=useState("");
+ const template={n1ceTheme:1,name:"My desktop",accent:"#5588dd",background:"#15223b",surface:"#223354",wallpaper:"#30456a",dock:"bottom"};
+ function install(value){
+  setError("");setMessage("");
+  try {
+   if(value.length>4096)throw new Error("Theme files must be under 4 KB.");
+   if(S.customShells.length>=20)throw new Error("Remove a custom shell before adding another.");
+   const theme=parseTheme(value);
+   saveShell({...theme,id:"custom-"+crypto.randomUUID()});
+   setRaw("");setMessage(theme.name+" applied.");
+  }catch(e){setError(e instanceof SyntaxError?"Enter valid theme JSON.":e.message);}
+ }
+ return <section className="shell-gallery" aria-label="Desktop shells">
+  <h2>Desktop shells</h2>
+  <div className="shell-grid">{[...shells,...S.customShells].map(theme=><div key={theme.id}>
+   <button type="button" className="shell-card w-full" aria-pressed={shell.id===theme.id} onClick={()=>applyShell(theme.id)}>
+    <span className="shell-preview" aria-hidden="true" style={{background:theme.wallpaper,"--swatch":theme.accent}}/>
+    <strong>{theme.name}</strong><small>{theme.summary||"Custom shell"}</small>
+   </button>
+   {theme.n1ceTheme===1&&<button type="button" className="btn mt-2" aria-label={"Remove "+theme.name} onClick={()=>removeShell(theme.id)}>Remove</button>}
+  </div>)}</div>
+  <details className="shell-import"><summary>Add a custom shell</summary>
+   <label htmlFor="theme-json">Theme JSON</label>
+   <textarea id="theme-json" value={raw} maxLength={4096} onChange={e=>setRaw(e.target.value)}/>
+   <div className="shell-import-actions">
+    <button type="button" className="btn" onClick={()=>setRaw(JSON.stringify(template,null,2))}>Load template</button>
+    <button type="button" className="btn" disabled={!raw.trim()} onClick={()=>install(raw)}>Add and apply</button>
+    <label>Import JSON file <input type="file" accept=".json,application/json" onChange={async e=>{
+     const file=e.target.files[0];e.target.value="";if(!file)return;
+     if(file.size>4096){setError("Theme files must be under 4 KB.");return;}
+     try{install(await file.text());}catch{setError("Could not read the theme file.");}
+    }}/></label>
+   </div>
+   {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
+  </details>
+ </section>;
+}
+function UICustomizer(){
+ const {S,shell,shellUI,customize}=useC();
+ const [target,setTarget]=useState("desktop");
+ const options=shellUI[target]||{};
+ const update=(key,value)=>{
+  const next={...options};
+  if(value)next[key]=value;else delete next[key];
+  customize(target,parseAppearance(next));
+ };
+ const targets=[["desktop","Whole interface"],["apps","All apps and settings"],...Object.entries(APPS0).map(([id,[name]])=>[id,name]),
+  ...(S.pk||[]).map(app=>["pkg:"+app.id,app.name])];
+ return <section className="shell-customizer">
+  <h2>Customize {shell.name}</h2>
+  <label>Apply to <select value={target} onChange={e=>setTarget(e.target.value)}>{targets.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+  <div className="shell-customizer-colors">{[["background",target==="desktop"?"Interface background":"App background"],["surface","Panels and controls"],["accent","Accent"]].map(([key,label])=><div key={key}>
+   <label>{label}<input type="color" value={options[key]||getComputedStyle(document.documentElement).getPropertyValue(key==="background"?"--bg":key==="surface"?"--sf2":"--ac").trim().match(/^#[0-9a-f]{6}$/i)?.[0]||({background:"#15161c",surface:"#262833",accent:"#6c8cff"}[key])}
+    onChange={e=>update(key,e.target.value)}/></label>
+   {options[key]&&<button className="btn" onClick={()=>update(key,"")}>Reset {label.toLowerCase()}</button>}
+  </div>)}</div>
+  <label>Typography<select value={options.font||""} onChange={e=>update("font",e.target.value)}>
+   <option value="">Use shell default</option><option value="system">System</option><option value="rounded">Segoe UI</option><option value="serif">Serif</option><option value="mono">Monospace</option>
+  </select></label>
+  <label>Corner shape<select value={options.shape||""} onChange={e=>update("shape",e.target.value)}>
+   <option value="">Use shell default</option><option value="square">Square</option><option value="soft">Soft</option><option value="round">Round</option>
+  </select></label>
+  <button type="button" className="btn" disabled={!Object.keys(options).length} onClick={()=>customize(target,{})}>Reset selected scope</button>
+ </section>;
+}
+function SettingsApp({w}){const {S,up,reset,notify,setAccent,shell}=useC();const [sec,setSec]=useState(w.arg||"appearance");
+ const secs=[["profile","Profile","User"],["appearance","Appearance","Palette"],["customize","Customize UI","SlidersHorizontal"],["wallpaper","Wallpaper","Image"],["dock","Dock","PanelBottom"],["display","Display","Monitor"],["sound","Sound","Volume2"],["system","System","Cpu"],["about","About","Info"]];
+ const [filter,setFilter]=useState("");
+ const plasma=shell.id==="furry";
+ const groups=[["Appearance & Style",["appearance","wallpaper","customize"]],["Workspace",["dock","display"]],["Sound & System",["sound","system"]],["Personalization",["profile","about"]]];
+ const navButton=([id,label,icon])=><button key={id} aria-current={sec===id?"page":undefined} onClick={()=>setSec(id)} className="it w-full flex items-center gap-2 px-2 py-1.5 rounded-lg" style={!plasma&&sec===id?{background:"var(--ac)",color:"var(--accent-ink,#fff)"}:{}}><I n={icon} s={15}/>{label}</button>;
+ return <div className={"shell-settings flex h-full text-sm"+(plasma?" plasma-settings":"")}>
+  <aside className="shell-settings-nav w-44 p-2 border-r" style={{borderColor:"var(--bd)",background:"var(--sf2)"}}>
+   {plasma?<><div className="plasma-settings-brand"><AppIcon id="settings" size={25}/><strong>System Settings</strong></div>
+    <input type="search" placeholder="Search settings" aria-label="Search settings" value={filter} onChange={e=>setFilter(e.target.value)}/>
+    <nav aria-label="Settings categories">{groups.map(([group,ids])=>{const rows=ids.map(id=>secs.find(x=>x[0]===id)).filter(x=>[x[1],group].some(s=>s.toLowerCase().includes(filter.trim().toLowerCase())));return rows.length?<section key={group}><h3>{group}</h3>{rows.map(navButton)}</section>:null;})}</nav>
+   </>:secs.map(navButton)}
+  </aside>
+  <div className="shell-settings-page flex-1 p-5 overflow-auto">
+   {plasma&&<header className="plasma-settings-heading"><I n={secs.find(x=>x[0]===sec)?.[2]||"Settings"} s={23}/><h2>{secs.find(x=>x[0]===sec)?.[1]||"Settings"}</h2></header>}
+  {sec==="profile"&&<ProfileSec/>}{sec==="appearance"&&<><ShellGallery/><SRow l="Color mode"><SSeg k="light" opts={[[0,"Dark"],[1,"Light"]]}/></SRow><SRow l="Accent color"><div className="flex gap-2"><label title="Custom color" className="w-7 h-7 rounded-full cursor-pointer overflow-hidden" style={{background:"conic-gradient(red,yellow,lime,aqua,blue,magenta,red)"}}><input aria-label="Custom accent color" type="color" value={S.acc} onChange={e=>setAccent(e.target.value)} className="opacity-0 w-full h-full cursor-pointer"/></label>{ACC.map(a=><button key={a} aria-label={"Accent "+a} onClick={()=>setAccent(a)} className="w-7 h-7 rounded-full" style={{background:a,outline:S.acc===a?"2px solid var(--tx)":"none",outlineOffset:2}}/>)}</div></SRow></>}
+  {sec==="customize"&&<UICustomizer/>}
+  {sec==="wallpaper"&&<div className="grid grid-cols-2 gap-3">{WALLS.map(([n,g],i)=><button key={n} onClick={()=>up("wall",i)} className="h-24 rounded-xl text-white text-xs flex items-end p-2" style={{background:i===0?shell.wallpaper:g,outline:S.wall===i?"2px solid var(--ac)":"none"}}>{i===0?"Shell wallpaper":n}</button>)}
+   {shell.id==="furry"&&<p className="col-span-2">Default wallpaper and paw logo by FurrOS. <button type="button" className="btn" onClick={()=>isEl?window.n1ce.openExternal("https://github.com/Vitlikxbox/FurrOS/blob/main/LICENSE-ART.md"):window.open("https://github.com/Vitlikxbox/FurrOS/blob/main/LICENSE-ART.md","_blank","noopener")}>Artwork license</button></p>}
    {S.cw&&<button onClick={()=>up("wall",-1)} className="h-24 rounded-xl text-white text-xs flex items-end p-2" style={{background:`url(${S.cw}) center/cover`,outline:S.wall===-1?"2px solid var(--ac)":"none"}}>Custom</button>}
    <label title="Add custom wallpaper (PNG, JPG, WEBP)" className="h-24 rounded-xl flex items-center justify-center text-3xl cursor-pointer" style={{background:"#6b6f80",color:"#fff"}}>+<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={e=>{const f=e.target.files[0];e.target.value="";readImg(f).then(r=>{up("cw",shrink(r.im));up("wall",-1)}).catch(er=>notify("Wallpaper not changed",er.message))}}/></label></div>}
-  {sec==="dock"&&<><SRow l="Position"><SSeg k="dock" opts={[["left","Left"],["bottom","Bottom"],["right","Right"]]}/></SRow><SRow l="Auto-hide"><SSeg k="hide" opts={[[0,"Off"],[1,"On"]]}/></SRow></>}
+  {sec==="dock"&&shell.taskbar&&<p>The taskbar spans the bottom of the desktop in this shell.</p>}
+  {sec==="dock"&&!shell.taskbar&&<><SRow l="Position"><SSeg k="dock" opts={[["left","Left"],["bottom","Bottom"],["right","Right"]]}/></SRow><SRow l="Auto-hide"><SSeg k="hide" opts={[[0,"Off"],[1,"On"]]}/></SRow></>}
   {sec==="display"&&<SRow l={"Brightness ("+S.br+"%)"}><input type="range" min="10" max="100" value={S.br} onChange={e=>up("br",+e.target.value)} style={{accentColor:S.acc,padding:0}}/></SRow>}
   {sec==="sound"&&<><SRow l={"Volume ("+S.vol+"%)"}><input type="range" min="0" max="100" value={S.vol} onChange={e=>up("vol",+e.target.value)} style={{accentColor:S.acc,padding:0}}/></SRow><div className="text-xs mt-3" style={{color:"var(--mu)"}}>Sound is simulated; no audio plays.</div></>}
   {sec==="system"&&<><SRow l="Resolution"><span>{innerWidth}×{innerHeight}</span></SRow><SRow l="Browser"><span className="text-xs truncate w-64 text-right">{navigator.userAgent.slice(0,60)}</span></SRow><SRow l="Reset N1ceOS"><button className="btn" onClick={reset}>Reset…</button></SRow></>}
-  {sec==="about"&&<div className="text-center pt-8"><div className="w-20 h-20 rounded-3xl mx-auto flex items-center justify-center text-white text-3xl font-bold" style={{background:"linear-gradient(135deg,var(--ac),#a07bff)"}}>N1</div><div className="text-xl font-semibold mt-3">N1ceOS</div><div style={{color:"var(--mu)"}}>Version 1.0</div><div className="mt-1">Developer: Cr1sN1ce</div></div>}
+  {sec==="about"&&<div className="text-center pt-8"><div className="w-20 h-20 rounded-3xl mx-auto flex items-center justify-center text-white text-3xl font-bold" style={{background:"linear-gradient(135deg,var(--ac),#a07bff)"}}>N1</div><div className="text-xl font-semibold mt-3">N1ceOS</div><div style={{color:"var(--mu)"}}>Version 1.1.3</div><div className="mt-1">Developer: Cr1sN1ce</div></div>}
   </div></div>}
 
 const GL={p:"♟",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"},CV={p:100,n:320,b:330,r:500,q:900,k:0};
@@ -480,27 +654,84 @@ function Browser({w}){const {notify,open}=useC();const solo=w.arg==="new";
   {find!==null&&<div className="flex items-center gap-2 px-3 py-1" style={{background:"var(--sf2)"}}><I n="Search" s={14}/><input autoFocus value={find} onChange={e=>setFind(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")doFind(find);if(e.key==="Escape")setFind(null)}} placeholder="Find on N1ce pages (can't search inside embedded sites)" className="flex-1"/><button className="btn" onClick={()=>setFind(null)}>Close</button></div>}
   <div className="flex-1 min-h-0 relative" style={{background:"var(--bg)"}}>{tabs.map(t=>{const on=t.id===tab.id;const p=page(t,on);return p&&<div key={t.id} className="absolute inset-0" style={{display:on?"block":"none"}}>{p}</div>})}</div></div>}
 
-function Gate(){const [st,setSt]=useState(null);const [user,setUser]=useState(null);
- const load=()=>{UKV=null;window.N1UID=null;setUser(null);window.n1ce.auth.status().then(setSt)};
- useEffect(load,[]);
+function Gate(){
+ const [st,setSt]=useState(null);
+ const [user,setUser]=useState(null);
+ const load=()=>{UKV=null;window.N1UID=null;setUser(null);return window.n1ce.auth.status().then(setSt);};
+ useEffect(()=>{void load();},[]);
  if(user)return <App key={user.id} user={user} logout={()=>window.n1ce.auth.logout().then(load)}/>;
- if(!st)return <div className="h-full" style={{background:"#0d0e13"}}/>;
- return <AuthScreen key={st.hasUsers+"-"+st.users.length} st={st} enter={r=>{UKV=r.kv||{};setUser(r.user)}}/>}
-function AuthScreen({st,enter}){const setup=!st.hasUsers;const [f,setF]=useState({username:"",display:"",pw:"",pw2:""});const [pick,setPick]=useState(st.users[0]?st.users[0].username:"");const [err,setErr]=useState("");const [busy,setBusy]=useState(0);
- const sf=k=>e=>setF(x=>({...x,[k]:e.target.value}));
- const go=async()=>{setErr("");if(busy)return;if(setup&&f.pw!==f.pw2)return setErr("Passwords do not match");setBusy(1);
-  const r=setup?await window.n1ce.auth.setup({username:f.username.trim().toLowerCase(),display:f.display,password:f.pw}):await window.n1ce.auth.login({username:pick,password:f.pw});setBusy(0);
-  if(!r.ok){setF(x=>({...x,pw:"",pw2:""}));return setErr(r.error)}window.N1UID=r.user.id;enter(r)};
- const key=e=>e.key==="Enter"&&go();
- return <div className="h-full flex items-center justify-center" style={{background:WALLS[0][1],color:"var(--tx)"}}><div className="gl rounded-2xl p-7 w-96 win">
-  <div className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center text-white text-xl font-bold mb-2" style={{background:"linear-gradient(135deg,#6c8cff,#a07bff)"}}>N1</div>
-  <div className="text-center text-lg font-semibold">{setup?"Welcome to N1ceOS":"Sign in"}</div><div className="text-center text-xs mb-4" style={{color:"var(--mu)"}}>{setup?"First boot setup — create the administrator account":"Choose an account"}</div>
-  {setup?<><input className="w-full mb-2" placeholder="Username (a-z, 0-9, _ -)" value={f.username} onChange={sf("username")} onKeyDown={key} autoFocus/><input className="w-full mb-2" placeholder="Display name" value={f.display} onChange={sf("display")} onKeyDown={key}/>
-   <input className="w-full mb-2" type="password" placeholder="Password (min 8 characters)" value={f.pw} onChange={sf("pw")} onKeyDown={key}/><input className="w-full mb-2" type="password" placeholder="Confirm password" value={f.pw2} onChange={sf("pw2")} onKeyDown={key}/></>
-  :<><div className="flex flex-wrap gap-2 justify-center mb-3">{st.users.map(u=><button key={u.username} onClick={()=>setPick(u.username)} className="rounded-xl px-3 py-2 text-xs it" style={{background:pick===u.username?"var(--ac)":"var(--sf2)",color:pick===u.username?"#fff":"var(--tx)"}}><div className="font-medium">{u.display}</div><div className="opacity-70">@{u.username}</div></button>)}</div>
-   <input className="w-full mb-2" type="password" placeholder="Password" value={f.pw} onChange={sf("pw")} onKeyDown={key} autoFocus/></>}
-  {err&&<div className="text-xs mb-2" style={{color:"#ff6b81"}}>{err}</div>}
-  <button className="btn w-full !py-2" style={{background:"var(--ac)",color:"#fff"}} onClick={go}>{busy?"Please wait…":setup?"Create account":"Sign in"}</button></div></div>}
+ if(!st)return <main className="auth-page" aria-busy="true">Loading N1ceOS</main>;
+ return <AuthScreen key={st.users.map(u=>u.username).join(",")} st={st} reload={load}
+  enter={r=>{UKV=r.kv||{};window.N1UID=r.user.id;setUser(r.user);}}/>;
+}
+function AuthScreen({st,enter,reload}){
+ const [mode,setMode]=useState(st.hasUsers?"login":"register");
+ const [anonymous,setAnonymous]=useState(false);
+ const [pick,setPick]=useState(st.users[0]?.username||"");
+ const [err,setErr]=useState("");
+ const [busy,setBusy]=useState(false);
+ const [created,setCreated]=useState(null);
+ const registration=mode==="register";
+ const recovery=mode==="recovery";
+ function change(next){setErr("");setAnonymous(false);setMode(next);}
+ async function submit(event){
+  event.preventDefault();
+  if(busy)return;
+  const form=new FormData(event.currentTarget);
+  const password=form.get("password");
+  if(registration&&password!==form.get("confirmPassword")){setErr("The passwords do not match.");return;}
+  setErr("");setBusy(true);
+  try{
+   const auth=window.n1ce.auth;
+   let r;
+   if(recovery)r=await auth.recoverDelete({username:pick,confirm:form.get("confirmation")});
+   else if(registration){
+    const input={anonymous,username:form.get("username"),display:form.get("display"),password};
+    r=await (st.hasUsers?auth.register(input):auth.setup(input));
+   }else r=await auth.login({username:pick,password});
+   if(!r.ok){setErr(r.error);return;}
+   if(recovery)await reload();
+   else if(registration&&anonymous)setCreated(r);
+   else enter(r);
+  }catch{setErr("N1ceOS could not complete the request. Try again.");}
+  finally{setBusy(false);}
+ }
+ return <main className="auth-page"><section className="auth-card" aria-labelledby="auth-title">
+  <span className="auth-brand" aria-hidden="true">N1</span>
+  <h1 id="auth-title">{created?"Your anonymous account is ready":recovery?"Delete a local account":registration?"Create a local account":"Sign in to N1ceOS"}</h1>
+  {created?<><p>Your generated username is <strong>@{created.user.username}</strong>. It will also appear in the account picker.</p>
+   <button type="button" className="auth-primary" onClick={()=>enter(created)}>Open desktop</button></>:<>
+   <p>{recovery?"This permanently deletes the selected N1ceOS profile and its files. Windows Hello will ask you to verify your identity.":registration?"Your account and files stay on this device.":"Choose a local account to open your desktop."}</p>
+   <form key={mode} onSubmit={submit} aria-busy={busy}>
+    {registration?<><div className="auth-actions" aria-label="Account type">
+      <button type="button" className="auth-action" disabled={busy} aria-pressed={!anonymous} onClick={()=>setAnonymous(false)}>Named account</button>
+      <button type="button" className="auth-action" disabled={busy} aria-pressed={anonymous} onClick={()=>setAnonymous(true)}>Anonymous account</button>
+     </div>
+     {!anonymous?<><label>Username<input name="username" autoComplete="username" required minLength={3} maxLength={32}
+      pattern={"[A-Za-z][A-Za-z0-9_\\-]{2,31}"} aria-describedby="username-hint"/>
+      <small id="username-hint">Start with a letter. Use 3 to 32 letters, digits, underscores or hyphens.</small></label>
+      <label>Display name<input name="display" autoComplete="nickname" required maxLength={40}/></label></>:
+      <p>N1ceOS generates a username. Choose a password to sign in later.</p>}
+     <label>Password<input name="password" type="password" autoComplete="new-password" required maxLength={128}/></label>
+     <label>Confirm password<input name="confirmPassword" type="password" autoComplete="new-password" required maxLength={128}/></label>
+    </>:<>
+     <label>Account<select name="username" autoComplete="username" value={pick} onChange={e=>setPick(e.target.value)} disabled={busy} required>
+      {st.users.map(u=><option key={u.username} value={u.username}>{u.display} (@{u.username})</option>)}
+     </select></label>
+     {recovery?<label>Type {pick} to confirm<input name="confirmation" autoComplete="off" required spellCheck={false}/></label>:
+     <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128}/></label>}
+    </>}
+    {err&&<div className="auth-error" role="alert">{err}</div>}
+    <button type="submit" className="auth-primary" disabled={busy}>{busy?"Please wait...":recovery?"Verify with Windows Hello and delete":registration?"Create account":"Sign in"}</button>
+   </form>
+   {st.hasUsers&&<div className="auth-actions">
+    {mode!=="login"?<button type="button" className="auth-action" disabled={busy} onClick={()=>change("login")}>Back to sign in</button>:
+    <><button type="button" className="auth-action" disabled={busy} onClick={()=>change("register")}>Create account</button>
+    {st.deviceRecovery&&<button type="button" className="auth-action" disabled={busy} onClick={()=>change("recovery")}>Forgot password?</button>}</>}
+   </div>}
+  </>}
+ </section></main>;
+}
 function ProfileSec(){const {user,setMe,logout,notify}=useC();
  const [info,setInfo]=useState(null);const [dn,setDn]=useState("");const [pw,setPw]=useState({o:"",n:"",c:""});const [del,setDel]=useState(0);const [dp,setDp]=useState("");const [du,setDu]=useState("");const [us,setUs]=useState([]);const [nu,setNu]=useState({username:"",display:"",password:"",role:"user"});const [msg,setMsg]=useState("");
  const load=()=>{window.n1ce.account.info().then(r=>{if(r.ok){setInfo(r.info);setDn(r.info.display)}});window.n1ce.users.list().then(r=>r.ok&&setUs(r.users))};

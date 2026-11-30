@@ -1,5 +1,10 @@
 const { app, BrowserWindow, ipcMain, shell, session } = require("electron");
 const path = require("path"), fs = require("fs");
+const {pathToFileURL}=require("node:url");
+const {supportsWindowsHello,verifyDevice}=require("./device-verification");
+const desktopFile=path.join(__dirname,"renderer","index.html");
+const desktopUrl=pathToFileURL(desktopFile).href;
+let recoveryPending=false;
 const isHttp = (u) => /^https?:\/\//i.test(String(u));
 let win, svc; const hooked = new Set();
 
@@ -33,7 +38,7 @@ function wipeBrowserProfile(uid) {
 function create() {
   win = new BrowserWindow({ width: 1440, height: 900, backgroundColor: "#000", autoHideMenuBar: true, title: "N1ceOS",
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true } });
-  win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  win.loadFile(desktopFile);
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => { if (isHttp(url)) shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-attach-webview", (e, wp, params) => {
@@ -49,11 +54,24 @@ app.whenReady().then(() => {
   svc = require("./users")(path.join(app.getPath("userData"), "n1ceos"), wipeBrowserProfile);
   hookDownloads(session.defaultSession);
   // All user-management IPC: sender must be the N1ceOS window (file://); errors become {ok:false,error}.
-  const h = (ch, fn) => ipcMain.handle(ch, (e, a) => {
-    try { if (!e.senderFrame || !e.senderFrame.url.startsWith("file://")) throw new Error("denied"); return fn(e.sender.id, a); }
+  const h = (ch, fn) => ipcMain.handle(ch, async (e, a) => {
+    try { if (!win || e.sender !== win.webContents || e.senderFrame !== e.sender.mainFrame || e.senderFrame.url !== desktopUrl) throw new Error("denied"); return await fn(e.sender.id, a); }
     catch (err) { return { ok: false, error: err.message }; }
   });
-  h("auth:status", (w) => svc.status(w)); h("auth:setup", (w, a) => svc.setup(w, a)); h("auth:login", (w, a) => svc.login(w, a)); h("auth:logout", (w) => svc.logout(w));
+  h("auth:status", (w) => ({...svc.status(w),deviceRecovery:supportsWindowsHello()}));
+  h("auth:register", (w,a) => svc.register(w,a));
+  h("auth:recover-delete", async (w,a) => {
+    if (recoveryPending) throw new Error("A Windows verification is already in progress.");
+    const owner=win;
+    const frame=owner.webContents.mainFrame;
+    recoveryPending=true;
+    try {
+      return await svc.recoverDelete(w,a,async username=>{
+        const ok=await verifyDevice(owner,"Permanently delete the local N1ceOS account @"+username);
+        return ok && !owner.isDestroyed() && owner.webContents.mainFrame === frame && frame.url === desktopUrl;
+      });
+    } finally { recoveryPending=false; }
+  }); h("auth:setup", (w, a) => svc.setup(w, a)); h("auth:login", (w, a) => svc.login(w, a)); h("auth:logout", (w) => svc.logout(w));
   h("kv:set", (w, a) => svc.kvSet(w, a)); h("kv:clear", (w) => svc.kvClear(w));
   h("account:info", (w) => svc.info(w)); h("account:display", (w, a) => svc.setDisplay(w, a)); h("account:password", (w, a) => svc.setPassword(w, a)); h("account:delete", (w, a) => svc.deleteSelf(w, a));
   h("file:remove", (w, n) => svc.fileRemove(w, n)); h("file:reveal", (w, n) => { shell.showItemInFolder(svc.filePath(w, n)); return { ok: true }; });

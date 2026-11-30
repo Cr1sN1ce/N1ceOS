@@ -1,6 +1,6 @@
 {
   "name": "n1iceos",
-  "version": "1.0.0",
+  "version": "1.1.3",
   "description": "N1ceOS - a desktop operating system simulation",
   "main": "main.js",
   "author": {
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node test/users.test.js",
+    "test": "node test/users.test.js && node --test test/recovery.test.js",
     "dist": "electron-builder --win nsis --x64",
     "dist:linux": "electron-builder --linux AppImage deb rpm",
     "pack:linux": "electron-builder --linux dir"
@@ -26,6 +26,7 @@
       "main.js",
       "preload.js",
       "users.js",
+      "device-verification.js",
       "renderer/**"
     ],
     "directories": {
@@ -68,5 +69,12 @@
       "maintainer": "Cr1sN1ce <n1ce@example.com>"
     }
   },
-  "homepage": "https://github.com/Cr1sN1ce/n1iceos"
+  "homepage": "https://github.com/Cr1sN1ce/n1iceos",
+  "dependencies": {
+    "@radix-ui/colors": "^3.0.0",
+    "open-props": "^1.7.23"
+  },
+  "optionalDependencies": {
+    "@microsoft/dynwinrt": "^0.1.0-preview.24"
+  }
 }

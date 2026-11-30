@@ -4,13 +4,21 @@ N1ceOS is a desktop operating system simulation: a Linux/macOS-style desktop wit
 file manager, terminal, web browser, games, user accounts and more. It runs as a normal application
 (built with Electron, HTML, CSS and JavaScript) and does not change your real system.
 
-**Developer:** Cr1sN1ce · **Version:** 1.0
+**Developer:** Cr1sN1ce · **Version:** 1.1.3
 
 ## Features
 - Desktop, top panel, dock, draggable/resizable windows, themes, accent colors, custom wallpapers
 - Apps: Files, Terminal, Text Editor, Calculator, System Monitor, Settings, N1ce Browser (real Chromium tabs),
   App Store with Paint, Notes+, Weather, Music (Spotify), Clock, N1ce Chess, N1ce Air Hockey and installable sandboxed packages
 - User accounts with Argon2-class password hashing (scrypt), per-user home folders, `deluser` command, account deletion
+
+## Desktop shells and accounts
+
+Choose a shell in Settings > Appearance. Existing profiles start with the original N1ceOS shell. New profiles start with N1ceOS new desing. Each profile keeps its own selection.
+
+To add a shell, open Add a custom shell, load the template or import a .json file, and set the name, four hex colors and dock position. Theme files contain data only. Settings > Customize UI saves optional colors, typography and corner shapes for the whole shell, all apps, or an individual app. These preferences are stored independently for each shell. JSON themes also accept an optional appearance object with background, surface and accent hex colors, a font (system, rounded, serif, mono) and a shape (square, soft, round).
+
+Anonymous accounts are local and receive a generated username. After first boot, new accounts are standard users. On Windows 11, Forgot password? can delete a local profile after Windows Hello verifies the signed-in Windows user. The selected account and its local files are removed, subject to the last-administrator rule.
 
 ## Requirements
 - Node.js 18 or newer and an internet connection (npm packages, and the UI libraries load from CDNs on start)
@@ -27,7 +35,7 @@ Build (run the console as Administrator, or enable *Developer Mode* in Windows s
 npm install
 npm run dist
 ```
-The installer is created at `dist\N1ceOS-Setup-1.0.0.exe`. Run it to:
+The installer is created at `dist\N1ceOS-Setup-1.1.3.exe`. Run it to:
 - choose the install folder (default `C:\Program Files\N1ceOS`),
 - read a short description and choose Start menu / Desktop shortcuts.
 
